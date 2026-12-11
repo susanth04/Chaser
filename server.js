@@ -108,6 +108,18 @@ app.use((req, res, next) => {
   res.set("WWW-Authenticate", 'Basic realm="Chaser"').status(401).send("Login required");
 });
 app.get("/api/invoices", w(async (_, res) => res.json(await allInvoices())));
+app.put("/api/invoices/:id/all", w(async (req, res) => {
+  const { invoice: b, reminders: rs = [] } = req.body;
+  await Promise.all([
+    q("UPDATE invoices SET number=$1,client=$2,client_email=$3,amount=$4,due_date=$5,notes=$6,pay_link=$7 WHERE id=$8",
+      [b.number, b.client, b.client_email, parseFloat(b.amount) || 0, b.due_date, b.notes, b.pay_link, req.params.id]),
+    rs.length ? q(`UPDATE reminders r SET send_on=v.send_on, subject=v.subject, body=v.body
+      FROM unnest($1::text[],$2::text[],$3::text[],$4::text[]) AS v(id,send_on,subject,body)
+      WHERE r.id=v.id AND r.invoice_id=$5`,
+      [rs.map((r) => r.id), rs.map((r) => r.send_on), rs.map((r) => r.subject), rs.map((r) => r.body), req.params.id]) : null
+  ]);
+  res.json({ ok: true });
+}));
 app.put("/api/invoices/:id", w(async (req, res) => {
   const b = req.body;
   await q("UPDATE invoices SET number=$1,client=$2,client_email=$3,amount=$4,due_date=$5,notes=$6,pay_link=$7 WHERE id=$8",
@@ -137,19 +149,23 @@ button.x{background:#b91c1c}.tag{font-size:12px;padding:2px 8px;border-radius:99
 const E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const F=(k,v,l)=>'<div><label>'+l+'</label><input data-k="'+k+'" value="'+E(v)+'"></div>';
 async function load(){const d=await (await fetch('/api/invoices')).json();
-document.getElementById('app').innerHTML=d.length?d.map(i=>'<div class=card data-id="'+i.id+'"><b>'+E(i.client)+'</b> <span class=tag>'+i.status+'</span> · <a href="/i/'+i.id+'" target=_blank>client page</a>'+
+const open=d.filter(i=>i.status!=='paid'),done=d.filter(i=>i.status==='paid');
+const card=i=>'<div class=card data-id="'+i.id+'"><b>'+E(i.client)+'</b> <span class=tag>'+i.status+'</span> · <a href="/i/'+i.id+'" target=_blank>client page</a>'+
 '<div class=g>'+F('number',i.number,'Invoice #')+F('client',i.client,'Client')+F('client_email',i.client_email,'Client email')+F('amount',i.amount,'Amount ('+i.currency+')')+F('due_date',i.due_date,'Due date')+F('pay_link',i.pay_link,'Pay link (blank = UPI)')+'</div>'+
 '<label>Notes</label><textarea data-k=notes>'+E(i.notes)+'</textarea>'+
 i.reminders.map(r=>'<div class=r data-rid="'+r.id+'"><span class=tag>'+r.status+'</span> '+E(r.tone)+'<div class=g>'+F('send_on',r.send_on,'Send on')+F('subject',r.subject,'Subject')+'</div><textarea rows=4 data-k=body>'+E(r.body)+'</textarea></div>').join('')+
-'<button onclick="save(this)">Save</button><button onclick="paid(\\''+i.id+'\\')">Mark paid</button><button class=x onclick="del(\\''+i.id+'\\')">Delete</button></div>').join(''):'<p>No invoices yet. Ask Claude to add one.</p>'}
+'<button onclick="save(this)">Save</button><button onclick="paid(this)">Mark paid</button><button class=x onclick="del(this)">Delete</button></div>';
+const row=i=>'<div class=card data-id="'+i.id+'" style="display:flex;justify-content:space-between;align-items:center"><span><b>'+E(i.client)+'</b> · '+E(i.number)+' · '+E(i.currency)+' '+E(i.amount)+' <span class=tag>paid ✓</span></span><button class=x onclick="del(this)">Delete</button></div>';
+document.getElementById('app').innerHTML=(open.length?open.map(card).join(''):'<p>No unpaid invoices. Ask Claude to add one.</p>')+(done.length?'<h3>Paid ('+done.length+')</h3>'+done.map(row).join(''):'')}
 const J=(m,u,b)=>fetch(u,{method:m,headers:{'content-type':'application/json'},body:b&&JSON.stringify(b)});
-const vals=el=>Object.fromEntries([...el.querySelectorAll(':scope>.g [data-k],:scope>[data-k],:scope>textarea[data-k]')].map(x=>[x.dataset.k,x.value]));
-async function save(btn){const c=btn.closest('.card');const v={};c.querySelectorAll(':scope>.g [data-k]').forEach(x=>v[x.dataset.k]=x.value);v.notes=c.querySelector(':scope>textarea').value;
-await J('PUT','/api/invoices/'+c.dataset.id,v);
-for(const r of c.querySelectorAll('.r')){const o={};r.querySelectorAll('[data-k]').forEach(x=>o[x.dataset.k]=x.value);await J('PUT','/api/reminders/'+r.dataset.rid,o)}
-btn.textContent='Saved ✓';setTimeout(load,700)}
-async function paid(id){await J('POST','/api/invoices/'+id+'/paid');load()}
-async function del(id){if(confirm('Delete invoice?')){await J('DELETE','/api/invoices/'+id);load()}}
+async function save(btn){const c=btn.closest('.card');const inv={};
+c.querySelectorAll(':scope>.g [data-k]').forEach(x=>inv[x.dataset.k]=x.value);inv.notes=c.querySelector(':scope>textarea').value;
+const rem=[...c.querySelectorAll('.r')].map(r=>({id:r.dataset.rid,send_on:r.querySelector('[data-k=send_on]').value,subject:r.querySelector('[data-k=subject]').value,body:r.querySelector('[data-k=body]').value}));
+btn.disabled=true;btn.textContent='Saving…';
+const res=await J('PUT','/api/invoices/'+c.dataset.id+'/all',{invoice:inv,reminders:rem});
+btn.disabled=false;btn.textContent=res.ok?'Saved ✓':'Failed, retry';setTimeout(()=>btn.textContent='Save',1500)}
+async function paid(btn){const c=btn.closest('.card');btn.disabled=true;btn.textContent='Saving…';await J('POST','/api/invoices/'+c.dataset.id+'/paid');load()}
+async function del(btn){if(confirm('Delete invoice?')){const c=btn.closest('.card');const id=c.dataset.id;c.remove();await J('DELETE','/api/invoices/'+id)}}
 load();
 </script>`));
 
