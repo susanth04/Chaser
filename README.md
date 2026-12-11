@@ -5,10 +5,11 @@ Chaser stores them, hosts the client pay page, sends reminders on schedule, and 
 
 ## Deploy (Render, free tier)
 1. Push this folder to GitHub. New Web Service on render.com, Build `npm install`, Start `npm start`.
-2. Env vars: `ADMIN_USER`, `ADMIN_PASS`, `MCP_TOKEN` (long random string), `BASE_URL` (your https URL),
+2. Env vars: `DATABASE_URL`, `ADMIN_USER`, `ADMIN_PASS`, `MCP_TOKEN` (long random string), `BASE_URL` (your https URL),
    optional `UPI_ID` (e.g. you@upi), optional `RESEND_API_KEY` + `FROM_EMAIL` for real emails.
    (Without Resend, reminders show as "due" in the dashboard.)
-3. Add a persistent disk and set `DATA_DIR` to its mount path, or the DB resets on redeploy.
+3. Create a free Postgres database (neon.tech is simplest: New project, copy the connection string) and set it as `DATABASE_URL`. No disk needed; tables are created automatically.
+4. Free Render sleeps after 15 min idle. Optional: ping `https://YOUR-APP/health` every 10 min with a free cron service (cron-job.org) so it stays awake for reviewers.
 
 ## Connect to Claude
 Settings → Connectors → Add custom connector → URL: `https://YOUR-APP.onrender.com/mcp/YOUR_MCP_TOKEN`
@@ -18,4 +19,4 @@ Settings → Connectors → Add custom connector → URL: `https://YOUR-APP.onre
 Then open the dashboard, edit a reminder, click the client page link.
 
 ## Run locally
-`npm install && MCP_TOKEN=abc npm start` → http://localhost:3000 (demo / demo123), MCP at /mcp/abc
+`npm install && DATABASE_URL=postgres://... MCP_TOKEN=abc npm start` → http://localhost:3000 (demo / demo123), MCP at /mcp/abc
