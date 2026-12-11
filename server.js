@@ -102,6 +102,7 @@ ${i.status === "paid" ? '<p class=p>✓ Paid. Thank you!</p>' : link ? `<a class
 
 /* ---------- admin (basic auth) ---------- */
 app.use((req, res, next) => {
+  if (req.path !== "/" && !req.path.startsWith("/api")) return res.status(404).json({ error: "not found" });
   const [u, p] = Buffer.from((req.headers.authorization || "").split(" ")[1] || "", "base64").toString().split(":");
   if (u === ADMIN_USER && p === ADMIN_PASS) return next();
   res.set("WWW-Authenticate", 'Basic realm="Chaser"').status(401).send("Login required");
