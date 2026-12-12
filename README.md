@@ -1,22 +1,27 @@
-# Chaser: Claude reads your invoices, the app chases the money
+# Scout: Claude watches your competitors, the app keeps watching after the chat ends
 
-No AI inside. Claude (the customer's own plan) extracts invoice data and writes the reminder emails.
-Chaser stores them, hosts the client pay page, sends reminders on schedule, and lets a human edit everything.
+No AI inside. Claude (the customer's own plan) decides what to watch and writes the briefings.
+Scout fetches pages on a schedule with plain code, diffs them, records every price/text change,
+emails alerts, and hosts public briefing pages. People can edit everything in the dashboard.
 
-## Deploy (Render, free tier)
-1. Push this folder to GitHub. New Web Service on render.com, Build `npm install`, Start `npm start`.
-2. Env vars: `DATABASE_URL`, `ADMIN_USER`, `ADMIN_PASS`, `MCP_TOKEN` (long random string), `BASE_URL` (your https URL),
-   optional `UPI_ID` (e.g. you@upi), optional `RESEND_API_KEY` + `FROM_EMAIL` for real emails.
-   (Without Resend, reminders show as "due" in the dashboard.)
-3. Create a free Postgres database (neon.tech is simplest: New project, copy the connection string) and set it as `DATABASE_URL`. No disk needed; tables are created automatically.
-4. Free Render sleeps after 15 min idle. Optional: ping `https://YOUR-APP/health` every 10 min with a free cron service (cron-job.org) so it stays awake for reviewers.
+## Claude's tools (MCP)
+`add_watch`, `list_watches`, `update_watch`, `check_now`, `recent_changes`, `publish_briefing`, `remove_watch`
+
+## Deploy (same Render service + Neon DB as before; just push)
+Env vars: `DATABASE_URL`, `ADMIN_USER`, `ADMIN_PASS`, `MCP_TOKEN`, `BASE_URL` (your https URL),
+optional `RESEND_API_KEY` + `FROM_EMAIL` for email alerts. Keep it awake by pinging `/health` every 5-10 min.
 
 ## Connect to Claude
-Settings → Connectors → Add custom connector → URL: `https://YOUR-APP.onrender.com/mcp/YOUR_MCP_TOKEN`
+Settings → Connectors → Add custom connector → `https://YOUR-APP/mcp/YOUR_MCP_TOKEN` (sign-in: None).
+If you already added it before, remove and re-add it so Claude picks up the new tools.
 
-## Demo prompt
-"Here's my invoice (attach PDF/photo). Save it in Chaser with 4 reminders: 3 days before due, on due date, +7 days firm, +14 days final. Friendly but clear tone."
-Then open the dashboard, edit a reminder, click the client page link.
+## Demo (2 minutes)
+1. Claude: "Watch https://YOUR-APP/sandbox/acme-crm as 'Acme CRM', check hourly, and tell me what prices you see."
+2. Dashboard: change Starter to ₹799 in "Demo competitor page", Save, then click "Check now" on the watch.
+3. Claude: "What changed in the last week? Write a short briefing for my sales team and publish it."
+4. Open the live briefing link, then edit its text in the dashboard.
 
-## Run locally
-`npm install && DATABASE_URL=postgres://... MCP_TOKEN=abc npm start` → http://localhost:3000 (demo / demo123), MCP at /mcp/abc
+## Limits (be honest in the pitch)
+Pages that render prices only with JavaScript return little text. Use a CSS selector, or pick a server-rendered page.
+Pages with rotating banners or timestamps cause noisy diffs; narrow them with a selector.
+Private/internal addresses are blocked on purpose (SSRF protection).
