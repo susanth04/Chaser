@@ -1,27 +1,23 @@
-# Scout: Claude watches your competitors, the app keeps watching after the chat ends
+# Chaser: Claude reads your invoices, the app chases the money
 
-No AI inside. Claude (the customer's own plan) decides what to watch and writes the briefings.
-Scout fetches pages on a schedule with plain code, diffs them, records every price/text change,
-emails alerts, and hosts public briefing pages. People can edit everything in the dashboard.
+No AI inside. Claude (the customer's own plan) extracts invoice data and writes the reminder emails.
+Chaser stores them, hosts a public client pay page, sends reminders on schedule, and lets a human edit everything.
 
 ## Claude's tools (MCP)
-`add_watch`, `list_watches`, `update_watch`, `check_now`, `recent_changes`, `publish_briefing`, `remove_watch`
+`create_invoice`, `list_invoices`, `add_reminders`, `mark_paid`
 
-## Deploy (same Render service + Neon DB as before; just push)
-Env vars: `DATABASE_URL`, `ADMIN_USER`, `ADMIN_PASS`, `MCP_TOKEN`, `BASE_URL` (your https URL),
-optional `RESEND_API_KEY` + `FROM_EMAIL` for email alerts. Keep it awake by pinging `/health` every 5-10 min.
+## Deploy (Render + Neon Postgres)
+Env vars: `DATABASE_URL`, `ADMIN_USER`, `ADMIN_PASS`, `MCP_TOKEN`, `BASE_URL` (your https URL), `UPI_ID`,
+optional `RESEND_API_KEY` + `FROM_EMAIL` (without them, reminders show as "due" in the dashboard).
+Free Render sleeps when idle: ping `/health` every 5-10 min (UptimeRobot / cron-job.org).
 
 ## Connect to Claude
 Settings → Connectors → Add custom connector → `https://YOUR-APP/mcp/YOUR_MCP_TOKEN` (sign-in: None).
-If you already added it before, remove and re-add it so Claude picks up the new tools.
+If the connector was last set up for another version, remove and re-add it so Claude refreshes the tools.
 
-## Demo (2 minutes)
-1. Claude: "Watch https://YOUR-APP/sandbox/acme-crm as 'Acme CRM', check hourly, and tell me what prices you see."
-2. Dashboard: change Starter to ₹799 in "Demo competitor page", Save, then click "Check now" on the watch.
-3. Claude: "What changed in the last week? Write a short briefing for my sales team and publish it."
-4. Open the live briefing link, then edit its text in the dashboard.
+## Demo prompt
+"Read this invoice and save it in Chaser. Use the client's email if it's on there. Schedule 4 reminders: 3 days before the due date (friendly), on the due date (polite but clear), 7 days after (firm), and 14 days after (final notice). Write each email yourself, short and professional. Sign off with my name."
+Then: open the dashboard, edit a reminder and Save, open the client page, set a reminder date to today to watch it turn "due",
+and finally ask Claude to "mark invoice <id> as paid".
 
-## Limits (be honest in the pitch)
-Pages that render prices only with JavaScript return little text. Use a CSS selector, or pick a server-rendered page.
-Pages with rotating banners or timestamps cause noisy diffs; narrow them with a selector.
-Private/internal addresses are blocked on purpose (SSRF protection).
+The old Scout (competitor watcher) version is kept in `extras/` and needs `npm i cheerio` to run.
