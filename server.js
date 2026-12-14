@@ -1,6 +1,7 @@
 import express from "express";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
@@ -89,14 +90,28 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 app.get("/i/:id", w(async (req, res) => {
   const [i] = await q("SELECT * FROM invoices WHERE id=$1", [req.params.id]);
   if (!i) return res.status(404).send("Not found");
-  const link = payLinkFor(i);
-  res.send(`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Invoice ${esc(i.number)}</title>
-<style>body{font:16px system-ui;max-width:460px;margin:40px auto;padding:0 16px;color:#111}.c{border:1px solid #ddd;border-radius:14px;padding:24px}
-.a{font-size:34px;font-weight:700}.b{display:block;text-align:center;background:#4f46e5;color:#fff;padding:14px;border-radius:10px;text-decoration:none;margin-top:18px}
-.p{color:#16a34a;font-weight:600}.m{color:#666;font-size:14px}</style>
-<div class=c><div class=m>Invoice ${esc(i.number)} · for ${esc(i.client)}</div><div class=a>${esc(i.currency)} ${esc(i.amount)}</div>
-<p class=m>Due ${esc(i.due_date)}</p><p>${esc(i.notes)}</p>
-${i.status === "paid" ? '<p class=p>✓ Paid. Thank you!</p>' : link ? `<a class=b href="${esc(link)}">Pay now</a>` : '<p class=m>Contact the sender to pay.</p>'}</div>`);
+  const link = payLinkFor(i), paid = i.status === "paid";
+  const amount = new Intl.NumberFormat("en-IN", { style: "currency", currency: i.currency || "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(i.amount);
+  const d = Math.round((Date.parse(i.due_date + "T00:00:00Z") - Date.parse(today() + "T00:00:00Z")) / 864e5);
+  const dueText = isNaN(d) ? "" : d < 0 ? `Overdue by ${-d} day${d === -1 ? "" : "s"}` : d === 0 ? "Due today" : `Due in ${d} day${d === 1 ? "" : "s"}`;
+  const dueDate = isNaN(Date.parse(i.due_date)) ? "" : new Date(i.due_date + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  res.send(`<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Invoice ${esc(i.number)} for ${esc(i.client)}</title>
+<link rel=preconnect href="https://fonts.googleapis.com"><link rel=preconnect href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500&display=swap" rel=stylesheet>
+<style>:root{--bg:#f3f5f7;--s:#fff;--ink:#0f1b2d;--m:#5b6678;--l:#e1e6ec;--ok:#0e7c66;--bad:#b42318;--warn:#9a6700;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0c121b;--s:#141c28;--ink:#eaf0f7;--m:#93a0b3;--l:#243042;--ok:#3ecf9f;--bad:#ff8a80;--warn:#f0b429;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;display:flex;justify-content:center;align-items:flex-start;min-height:100vh;padding:24px 16px}
+main{width:100%;max-width:460px;background:var(--s);border:1px solid var(--l);border-radius:16px;padding:28px}
+.m{color:var(--m);font-size:14px;margin:0}.a{font:700 clamp(34px,10vw,44px)/1.1 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.025em;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+.st{font-weight:500;margin:0 0 20px}.st.overdue{color:var(--bad)}.st.soon{color:var(--warn)}.st.paid{color:var(--ok)}
+dl{margin:0 0 20px;border-top:1px solid var(--l)}dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--l)}dt{color:var(--m)}dd{margin:0;text-align:right}
+.b{display:block;text-align:center;background:var(--ink);color:var(--bg);padding:14px;border-radius:10px;text-decoration:none;font-weight:500}.b:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.m.n{margin:14px 0 0}footer.m{margin-top:24px}</style>
+<main><p class=m>Invoice ${esc(i.number || "")}</p><div class=a>${esc(amount)}</div>
+${paid ? '<p class="st paid">Paid. Thank you!</p>' : `<p class="st ${d < 0 ? "overdue" : d <= 7 ? "soon" : ""}">${esc(dueText)}</p>`}
+<dl><div><dt>Billed to</dt><dd>${esc(i.client)}</dd></div>${dueDate ? `<div><dt>Due date</dt><dd>${esc(dueDate)}</dd></div>` : ""}${i.notes ? `<div><dt>Details</dt><dd>${esc(i.notes)}</dd></div>` : ""}</dl>
+${paid ? "" : link ? `<a class=b href="${esc(link)}">Pay ${esc(amount)}</a>${link.startsWith("upi:") ? '<p class="m n">Opens your UPI app. On a computer, open this page on your phone.</p>' : ""}` : '<p class=m>Ask the sender how to pay this invoice.</p>'}
+<footer class=m>Payment reminders by Chaser</footer></main></html>`);
 }));
 
 /* ---------- admin (basic auth, dashboard + API only) ---------- */
@@ -125,37 +140,8 @@ app.delete("/api/invoices/:id", w(async (req, res) => {
   await q("DELETE FROM invoices WHERE id=$1", [req.params.id]); res.json({ ok: true });
 }));
 
-app.get("/", (_, res) => res.send(`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Chaser</title>
-<style>:root{--bg:#f6f6fb;--c:#fff;--t:#111;--m:#666;--l:#ddd}@media(prefers-color-scheme:dark){:root{--bg:#111;--c:#1c1c22;--t:#eee;--m:#999;--l:#333}}
-body{font:15px system-ui;background:var(--bg);color:var(--t);max-width:820px;margin:0 auto;padding:20px}
-.card{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:16px;margin:14px 0}
-input,textarea{width:100%;box-sizing:border-box;padding:7px;margin:3px 0 8px;border:1px solid var(--l);border-radius:6px;background:var(--bg);color:var(--t);font:inherit}
-.g{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}button{padding:7px 12px;border-radius:8px;border:0;background:#4f46e5;color:#fff;cursor:pointer;margin-right:6px}
-button.x{background:#b91c1c}.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--l)}label{font-size:12px;color:var(--m)}.r{border-top:1px dashed var(--l);padding-top:10px}</style>
-<h1>Chaser</h1><p style="color:var(--m)">Invoices Claude sent in. Edit anything, then save. Reminders go out automatically.</p><div id=app>Loading…</div>
-<script>
-const E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const F=(k,v,l)=>'<div><label>'+l+'</label><input data-k="'+k+'" value="'+E(v)+'"></div>';
-async function load(){const d=await (await fetch('/api/invoices')).json();
-const open=d.filter(i=>i.status!=='paid'),done=d.filter(i=>i.status==='paid');
-const card=i=>'<div class=card data-id="'+i.id+'"><b>'+E(i.client)+'</b> <span class=tag>'+i.status+'</span> · <a href="/i/'+i.id+'" target=_blank>client page</a>'+
-'<div class=g>'+F('number',i.number,'Invoice #')+F('client',i.client,'Client')+F('client_email',i.client_email,'Client email')+F('amount',i.amount,'Amount ('+i.currency+')')+F('due_date',i.due_date,'Due date')+F('pay_link',i.pay_link,'Pay link (blank = UPI)')+'</div>'+
-'<label>Notes</label><textarea data-k=notes>'+E(i.notes)+'</textarea>'+
-i.reminders.map(r=>'<div class=r data-rid="'+r.id+'"><span class=tag>'+r.status+'</span> '+E(r.tone)+'<div class=g>'+F('send_on',r.send_on,'Send on')+F('subject',r.subject,'Subject')+'</div><textarea rows=4 data-k=body>'+E(r.body)+'</textarea></div>').join('')+
-'<button onclick="save(this)">Save</button><button onclick="paid(this)">Mark paid</button><button class=x onclick="del(this)">Delete</button></div>';
-const row=i=>'<div class=card data-id="'+i.id+'" style="display:flex;justify-content:space-between;align-items:center"><span><b>'+E(i.client)+'</b> · '+E(i.number)+' · '+E(i.currency)+' '+E(i.amount)+' <span class=tag>paid ✓</span></span><button class=x onclick="del(this)">Delete</button></div>';
-document.getElementById('app').innerHTML=(open.length?open.map(card).join(''):'<p>No unpaid invoices. Ask Claude to add one.</p>')+(done.length?'<h3>Paid ('+done.length+')</h3>'+done.map(row).join(''):'')}
-const J=(m,u,b)=>fetch(u,{method:m,headers:{'content-type':'application/json'},body:b&&JSON.stringify(b)});
-async function save(btn){const c=btn.closest('.card');const inv={};
-c.querySelectorAll(':scope>.g [data-k]').forEach(x=>inv[x.dataset.k]=x.value);inv.notes=c.querySelector(':scope>textarea').value;
-const rem=[...c.querySelectorAll('.r')].map(r=>({id:r.dataset.rid,send_on:r.querySelector('[data-k=send_on]').value,subject:r.querySelector('[data-k=subject]').value,body:r.querySelector('[data-k=body]').value}));
-btn.disabled=true;btn.textContent='Saving…';
-const res=await J('PUT','/api/invoices/'+c.dataset.id+'/all',{invoice:inv,reminders:rem});
-btn.disabled=false;btn.textContent=res.ok?'Saved ✓':'Failed, retry';setTimeout(()=>btn.textContent='Save',1500)}
-async function paid(btn){const c=btn.closest('.card');btn.disabled=true;btn.textContent='Saving…';await J('POST','/api/invoices/'+c.dataset.id+'/paid');load()}
-async function del(btn){if(confirm('Delete invoice?')){const c=btn.closest('.card');const id=c.dataset.id;c.remove();await J('DELETE','/api/invoices/'+id)}}
-load();
-</script>`));
+const UI = readFileSync(new URL("./dashboard.html", import.meta.url), "utf8");
+app.get("/", (_, res) => res.type("html").send(UI));
 
 app.use((err, _req, res, _next) => { console.error(err); res.status(500).json({ error: "server error" }); });
 
