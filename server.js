@@ -9,6 +9,7 @@ import { z } from "zod";
 const { PORT = 3000, DATABASE_URL = "", ADMIN_USER = "demo", ADMIN_PASS = "demo123",
   MCP_TOKEN = "change-me", UPI_ID = "", BASE_URL = "", RESEND_API_KEY = "", FROM_EMAIL = "" } = process.env;
 
+const BASE = BASE_URL.trim().replace(/\/+$/, "");
 const pool = new pg.Pool({
   connectionString: DATABASE_URL, max: 5,
   ssl: /localhost|127\.0\.0\.1/.test(DATABASE_URL) ? false : { rejectUnauthorized: false }
@@ -58,7 +59,7 @@ function buildMcp() {
       await q("INSERT INTO invoices(id,number,client,client_email,amount,currency,due_date,notes,pay_link) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         [id, a.number || "", a.client, a.client_email || "", a.amount, a.currency, a.due_date, a.notes || "", a.pay_link || ""]);
       await addReminders(id, a.reminders);
-      return ok({ id, client_page: `${BASE_URL}/i/${id}`, dashboard: `${BASE_URL}/`, reminders_scheduled: a.reminders.length });
+      return ok({ id, client_page: `${BASE}/i/${id}`, dashboard: `${BASE}/`, reminders_scheduled: a.reminders.length });
     });
   s.tool("list_invoices", "List invoices with status and reminder schedule.", { status: z.enum(["unpaid", "paid", "all"]).default("all") },
     async ({ status }) => ok((await allInvoices()).filter((i) => status === "all" || i.status === status)
@@ -143,7 +144,7 @@ app.delete("/api/invoices/:id", w(async (req, res) => {
 app.get("/api/test-email", w(async (req, res) => {
   const to = String(req.query.to || "");
   const out = {
-    resend_key_set: !!RESEND_API_KEY, from_email: FROM_EMAIL || null, base_url: BASE_URL || null,
+    resend_key_set: !!RESEND_API_KEY, from_email: FROM_EMAIL || null, base_url: BASE || null,
     server_date_utc: today(), reminders_by_status: await q("SELECT status, count(*)::int AS n FROM reminders GROUP BY status")
   };
   if (to && RESEND_API_KEY && FROM_EMAIL) {
@@ -177,7 +178,7 @@ async function tick() {
           const resp = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ from: FROM_EMAIL, to: r.client_email, subject: r.subject, text: `${r.body}\n\nView invoice: ${BASE_URL}/i/${r.invoice_id}` })
+            body: JSON.stringify({ from: FROM_EMAIL, to: r.client_email, subject: r.subject, text: `${r.body}\n\nView invoice: ${BASE}/i/${r.invoice_id}` })
           });
           if (resp.ok) status = "sent";
           else console.error("Resend failed", resp.status, await resp.text());
