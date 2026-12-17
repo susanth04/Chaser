@@ -140,6 +140,25 @@ app.delete("/api/invoices/:id", w(async (req, res) => {
   await q("DELETE FROM invoices WHERE id=$1", [req.params.id]); res.json({ ok: true });
 }));
 
+app.get("/api/test-email", w(async (req, res) => {
+  const to = String(req.query.to || "");
+  const out = {
+    resend_key_set: !!RESEND_API_KEY, from_email: FROM_EMAIL || null, base_url: BASE_URL || null,
+    server_date_utc: today(), reminders_by_status: await q("SELECT status, count(*)::int AS n FROM reminders GROUP BY status")
+  };
+  if (to && RESEND_API_KEY && FROM_EMAIL) {
+    try {
+      const r = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + RESEND_API_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: FROM_EMAIL, to, subject: "Chaser test email", text: "If you can read this, Resend is working." })
+      });
+      out.resend_status = r.status; out.resend_response = await r.text();
+    } catch (e) { out.resend_error = e.message; }
+  } else if (to) out.note = "Not sent: RESEND_API_KEY or FROM_EMAIL is missing on the server.";
+  res.json(out);
+}));
+
 const UI = readFileSync(new URL("./dashboard.html", import.meta.url), "utf8");
 app.get("/", (_, res) => res.type("html").send(UI));
 
