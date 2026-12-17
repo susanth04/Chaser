@@ -127,7 +127,7 @@ app.put("/api/invoices/:id/all", w(async (req, res) => {
   await Promise.all([
     q("UPDATE invoices SET number=$1,client=$2,client_email=$3,amount=$4,due_date=$5,notes=$6,pay_link=$7 WHERE id=$8",
       [b.number, b.client, b.client_email, parseFloat(b.amount) || 0, b.due_date, b.notes, b.pay_link, req.params.id]),
-    rs.length ? q(`UPDATE reminders r SET send_on=v.send_on, subject=v.subject, body=v.body
+    rs.length ? q(`UPDATE reminders r SET send_on=v.send_on, subject=v.subject, body=v.body, status=CASE WHEN r.status='due' THEN 'pending' ELSE r.status END
       FROM unnest($1::text[],$2::text[],$3::text[],$4::text[]) AS v(id,send_on,subject,body)
       WHERE r.id=v.id AND r.invoice_id=$5`,
       [rs.map((r) => r.id), rs.map((r) => r.send_on), rs.map((r) => r.subject), rs.map((r) => r.body), req.params.id]) : null
@@ -161,7 +161,8 @@ async function tick() {
             body: JSON.stringify({ from: FROM_EMAIL, to: r.client_email, subject: r.subject, text: `${r.body}\n\nView invoice: ${BASE_URL}/i/${r.invoice_id}` })
           });
           if (resp.ok) status = "sent";
-        } catch { }
+          else console.error("Resend failed", resp.status, await resp.text());
+        } catch (e) { console.error("Resend error", e.message); }
       }
       await q("UPDATE reminders SET status=$1 WHERE id=$2", [status, r.id]);
     }
